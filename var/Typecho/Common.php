@@ -998,6 +998,157 @@ EOF;
         }
 
         /**
+         * 判断 IPv4 地址是否属于受限网段
+         *
+         * @param string $address
+         * @return bool
+         */
+        private static function isSafeIpv4(string $address): bool
+        {
+            $packed = inet_pton($address);
+
+            if (false === $packed || 4 !== strlen($packed)) {
+                return false;
+            }
+
+            $ranges = [
+                ['0.0.0.0', 8],
+                ['10.0.0.0', 8],
+                ['100.64.0.0', 10],
+                ['127.0.0.0', 8],
+                ['169.254.0.0', 16],
+                ['172.16.0.0', 12],
+                ['192.0.0.0', 24],
+                ['192.0.2.0', 24],
+                ['192.88.99.0', 24],
+                ['192.168.0.0', 16],
+                ['198.18.0.0', 15],
+                ['198.51.100.0', 24],
+                ['203.0.113.0', 24],
+                ['224.0.0.0', 4],
+                ['240.0.0.0', 4]
+            ];
+
+            foreach ($ranges as [$network, $bits]) {
+                $network = inet_pton($network);
+                $bytes = intdiv($bits, 8);
+
+                if (0 < $bytes && substr($packed, 0, $bytes) !== substr($network, 0, $bytes)) {
+                    continue;
+                }
+
+                $remaining = $bits % 8;
+                if (
+                    0 === $remaining
+                    || (ord($packed[$bytes]) & ((0xff << (8 - $remaining)) & 0xff))
+                    === (ord($network[$bytes]) & ((0xff << (8 - $remaining)) & 0xff))
+                ) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /**
+         * 判断 IP 地址是否属于受限网段
+         *
+         * @param string $address
+         * @return bool
+         */
+        private static function isSafeIp(string $address): bool
+        {
+            $packed = inet_pton($address);
+
+            if (false === $packed) {
+                return false;
+            }
+
+            if (4 === strlen($packed)) {
+                return self::isSafeIpv4($address);
+            }
+
+            if (
+                "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff" === substr($packed, 0, 12)
+            ) {
+                return self::isSafeIpv4(inet_ntop(substr($packed, 12, 4)));
+            }
+
+            $ranges = [
+                ['::', 128],
+                ['::1', 128],
+                ['fc00::', 7],
+                ['fe80::', 10],
+                ['ff00::', 8],
+                ['2001:2::', 48],
+                ['2001:10::', 28],
+                ['2001:db8::', 32]
+            ];
+
+            foreach ($ranges as [$network, $bits]) {
+                $network = inet_pton($network);
+                $bytes = intdiv($bits, 8);
+
+                if (0 < $bytes && substr($packed, 0, $bytes) !== substr($network, 0, $bytes)) {
+                    continue;
+                }
+
+                $remaining = $bits % 8;
+                if (
+                    0 === $remaining
+                    || (ord($packed[$bytes]) & ((0xff << (8 - $remaining)) & 0xff))
+                    === (ord($network[$bytes]) & ((0xff << (8 - $remaining)) & 0xff))
+                ) {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /**
+         * 获取主机名对应的安全公网地址
+         *
+         * @param string $host
+         * @return string|null
+         */
+        public static function getSafeHostAddress(string $host): ?string
+        {
+            $host = trim($host, '[]');
+            if (empty($host) || 'localhost' == strtolower($host)) {
+                return null;
+            }
+
+            if (filter_var($host, FILTER_VALIDATE_IP)) {
+                $addresses = [$host];
+            } else {
+                $addresses = gethostbynamel($host) ?: [];
+
+                if (function_exists('dns_get_record')) {
+                    $records = @dns_get_record($host, DNS_AAAA);
+
+                    foreach ($records ?: [] as $record) {
+                        if (!empty($record['ipv6'])) {
+                            $addresses[] = $record['ipv6'];
+                        }
+                    }
+                }
+            }
+
+            if (empty($addresses)) {
+                return null;
+            }
+
+            foreach ($addresses as $address) {
+                if (!self::isSafeIp($address)) {
+                    return null;
+                }
+            }
+
+            return $addresses[0];
+        }
+
+        /**
          * 检查是否是一个安全的主机名
          *
          * @param string $host
@@ -1005,30 +1156,7 @@ EOF;
          */
         public static function checkSafeHost(string $host): bool
         {
-            if ('localhost' == $host) {
-                return false;
-            }
-
-            $address = gethostbyname($host);
-            $inet = inet_pton($address);
-
-            if (false === $inet) {
-                // 有可能是ipv6的地址
-                $records = dns_get_record($host, DNS_AAAA);
-
-                if (empty($records)) {
-                    return false;
-                }
-
-                $address = $records[0]['ipv6'];
-                $inet = inet_pton($address);
-            }
-
-            return filter_var(
-                $address,
-                FILTER_VALIDATE_IP,
-                FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-            ) !== false;
+            return null !== self::getSafeHostAddress($host);
         }
 
         /**

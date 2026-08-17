@@ -268,11 +268,49 @@ class Client
      * 发送请求
      *
      * @param string $url 请求地址
+     * @param bool $checkSafeHost 是否检查并固定安全的公网地址
      * @throws Exception
      */
-    public function send(string $url)
+    public function send(string $url, bool $checkSafeHost = false)
     {
         $params = parse_url($url);
+        if (false === $params) {
+            throw new Exception('Invalid URL', 400);
+        }
+
+        if ($checkSafeHost) {
+            $scheme = strtolower($params['scheme'] ?? '');
+            $host = $params['host'] ?? '';
+
+            if (
+                !in_array($scheme, ['http', 'https'], true)
+                || empty($host)
+                || isset($params['user'])
+                || isset($params['pass'])
+            ) {
+                throw new Exception('Unsafe URL', 400);
+            }
+
+            $address = Common::getSafeHostAddress($host);
+            if (null === $address) {
+                throw new Exception('Unsafe host', 400);
+            }
+
+            $port = $params['port'] ?? ('https' == $scheme ? 443 : 80);
+            $resolveHost = trim($host, '[]');
+            $resolveAddress = false === strpos($address, ':') ? $address : '[' . $address . ']';
+
+            $this->setOption(CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS)
+                ->setOption(CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS)
+                ->setOption(CURLOPT_FOLLOWLOCATION, false);
+
+            if (false === filter_var($resolveHost, FILTER_VALIDATE_IP)) {
+                $this->setOption(CURLOPT_RESOLVE, [
+                    $resolveHost . ':' . $port . ':' . $resolveAddress
+                ]);
+            }
+        }
+
         $query = empty($params['query']) ? '' : $params['query'];
 
         if (!empty($this->query)) {

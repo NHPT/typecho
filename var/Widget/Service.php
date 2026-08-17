@@ -66,26 +66,29 @@ class Service extends BaseOptions implements ActionInterface
 
             /** 发送pingback */
             foreach ($links as $url) {
-                $urlPart = parse_url($url);
-
-                if (isset($urlPart['scheme'])) {
-                    if ('http' != $urlPart['scheme'] && 'https' != $urlPart['scheme']) {
-                        continue;
-                    }
-                } else {
-                    $urlPart['scheme'] = 'http';
-                    $url = Common::buildUrl($urlPart);
+                if (!is_string($url)) {
+                    continue;
                 }
 
-                if ($permalinkPart['host'] == $urlPart['host']) {
+                $urlPart = parse_url($url);
+
+                if (false === $urlPart || empty($urlPart['host'])) {
+                    continue;
+                }
+
+                if (!empty($permalinkPart['host']) && 0 === strcasecmp($permalinkPart['host'], $urlPart['host'])) {
                     continue;
                 }
 
                 $spider = Client::get();
 
                 if ($spider) {
-                    $spider->setTimeout(10)
-                        ->send($url);
+                    try {
+                        $spider->setTimeout(10)
+                            ->send($url, true);
+                    } catch (Client\Exception $e) {
+                        continue;
+                    }
 
                     if (!($xmlrpcUrl = $spider->getResponseHeader('x-pingback'))) {
                         if (
@@ -103,7 +106,7 @@ class Service extends BaseOptions implements ActionInterface
                         $response['pingback'][] = $url;
 
                         try {
-                            $xmlrpc = new \IXR\Client($xmlrpcUrl);
+                            $xmlrpc = new \IXR\Client($xmlrpcUrl, null, true);
                             $xmlrpc->pingback->ping($permalink, $url);
                             unset($xmlrpc);
                         } catch (\IXR\Exception $e) {
@@ -121,8 +124,11 @@ class Service extends BaseOptions implements ActionInterface
             $links = $data['trackback'];
 
             foreach ($links as $url) {
+                if (!is_string($url)) {
+                    continue;
+                }
+
                 $client = Client::get();
-                $response['trackback'][] = $url;
 
                 if ($client) {
                     try {
@@ -132,8 +138,9 @@ class Service extends BaseOptions implements ActionInterface
                                 'url' => $permalink,
                                 'excerpt' => $excerpt
                             ])
-                            ->send($url);
+                            ->send($url, true);
 
+                        $response['trackback'][] = $url;
                         unset($client);
                     } catch (Client\Exception $e) {
                         continue;

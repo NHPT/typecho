@@ -44,6 +44,13 @@ class Client
     private ?string $prefix;
 
     /**
+     * 是否检查远程主机
+     *
+     * @var bool
+     */
+    private bool $checkSafeHost;
+
+    /**
      * @var Error
      */
     private Error $error;
@@ -53,14 +60,17 @@ class Client
      *
      * @param string $url 服务端地址
      * @param string|null $prefix
+     * @param bool $checkSafeHost
      * @return void
      */
     public function __construct(
         string $url,
-        ?string $prefix = null
+        ?string $prefix = null,
+        bool $checkSafeHost = false
     ) {
         $this->url = $url;
         $this->prefix = $prefix;
+        $this->checkSafeHost = $checkSafeHost;
     }
 
     /**
@@ -94,7 +104,7 @@ class Client
             $client->setHeader('Content-Type', 'text/xml')
                 ->setHeader('User-Agent', self::DEFAULT_USERAGENT)
                 ->setData($xml)
-                ->send($this->url);
+                ->send($this->url, $this->checkSafeHost);
         } catch (HttpClient\Exception $e) {
             $this->error = new Error(-32700, $e->getMessage());
             return false;
@@ -135,7 +145,7 @@ class Client
      */
     public function __get(string $prefix): Client
     {
-        return new self($this->url, $this->prefix . $prefix . '.');
+        return new self($this->url, $this->prefix . $prefix . '.', $this->checkSafeHost);
     }
 
     /**
